@@ -15,6 +15,12 @@ Fixed in code but not yet built on the Mac mini:
 | 4 | Want more than one note per task | ✅ | Each task has a list of notes. Return adds the next one, and each note has its own ⓧ. Existing notes are migrated |
 | 5 | After closing the Projects window there's no way back to it | ✅ | **Stickist menu → Show All Projects** (⌘0), the same item in the Window menu, a grid button on every project window, and a Dock-icon click when no windows are open |
 
+## Needs a decision
+
+| # | Request | Status | Notes |
+|---|---|---|---|
+| 6 | Share a project so another person can use the same one | 💬 | Recommended: share a project through a shared iCloud Drive folder (free, no server). Waiting on: is the other person on a Mac with iCloud, and should they edit or only view? |
+
 ## Deployed and confirmed
 
 _(none yet)_
