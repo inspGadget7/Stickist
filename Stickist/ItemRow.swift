@@ -42,12 +42,27 @@ struct ItemRow: View {
                     }
 
                 if editingNote || !item.note.isEmpty {
-                    TextField("Note", text: binding(\.note), axis: .vertical)
-                        .textFieldStyle(.plain)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .focused(focus, equals: .note(item.id))
-                        .onSubmit { focus.wrappedValue = .item(item.id) }
+                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                        TextField("Note", text: binding(\.note), axis: .vertical)
+                            .textFieldStyle(.plain)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .focused(focus, equals: .note(item.id))
+                            .onSubmit { focus.wrappedValue = .item(item.id) }
+                            .onKeyPress(.escape) { removeNote(); return .handled }
+                            .onKeyPress(.delete) {
+                                guard item.note.isEmpty else { return .ignored }
+                                removeNote()
+                                return .handled
+                            }
+                        if hovering {
+                            Button { removeNote() } label: { Image(systemName: "xmark.circle.fill") }
+                                .buttonStyle(.borderless)
+                                .font(.system(size: 10))
+                                .foregroundStyle(.tertiary)
+                                .help("Remove note")
+                        }
+                    }
                 }
 
                 if let at = item.remindAt {
@@ -79,6 +94,14 @@ struct ItemRow: View {
         .padding(.vertical, 3)
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
+        .onChange(of: focus.wrappedValue) { _, now in
+            // A note opened by accident disappears as soon as you click away from it empty.
+            if editingNote, now != .note(item.id),
+               item.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                editingNote = false
+                if !item.note.isEmpty { update { $0.note = "" } }
+            }
+        }
         .draggable(item.id.uuidString) {
             Text(item.title.isEmpty ? "Item" : item.title).padding(6).background(.regularMaterial, in: .rect(cornerRadius: 6))
         }
@@ -96,6 +119,7 @@ struct ItemRow: View {
         .contextMenu {
             Button(item.done ? "Mark Not Done" : "Mark Done") { update { $0.done.toggle() } }
             Button(item.note.isEmpty ? "Add Note" : "Edit Note") { startNote() }
+            if !item.note.isEmpty { Button("Remove Note") { removeNote() } }
             Button(item.remindAt == nil ? "Remind Me…" : "Change Reminder…") { showReminder = true }
             if item.remindAt != nil { Button("Clear Reminder") { update { $0.remindAt = nil } } }
             Divider()
@@ -120,6 +144,12 @@ struct ItemRow: View {
     private func startNote() {
         editingNote = true
         DispatchQueue.main.async { focus.wrappedValue = .note(item.id) }
+    }
+
+    private func removeNote() {
+        editingNote = false
+        if !item.note.isEmpty { update { $0.note = "" } }
+        focus.wrappedValue = .item(item.id)
     }
 }
 
