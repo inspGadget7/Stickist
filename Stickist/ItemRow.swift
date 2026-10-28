@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// One checklist line: checkbox, title, optional side note and optional timed reminder.
+/// One checklist line: checkbox, title, any number of side notes and an optional timed reminder.
 /// Return adds the next item below; Delete on an empty item removes it.
 struct ItemRow: View {
     let projectID: UUID
@@ -12,7 +12,6 @@ struct ItemRow: View {
     @Environment(Store.self) private var store
     @State private var hovering = false
     @State private var showReminder = false
-    @State private var editingNote = false
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -41,26 +40,37 @@ struct ItemRow: View {
                         return .handled
                     }
 
-                if editingNote || !item.note.isEmpty {
+                ForEach(item.notes) { note in
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
-                        TextField("Note", text: binding(\.note), axis: .vertical)
+                        Text("•").font(.caption).foregroundStyle(.tertiary)
+                        TextField("Note", text: noteBinding(note.id), axis: .vertical)
                             .textFieldStyle(.plain)
                             .font(.caption)
                             .foregroundStyle(.secondary)
-                            .focused(focus, equals: .note(item.id))
-                            .onSubmit { focus.wrappedValue = .item(item.id) }
-                            .onKeyPress(.escape) { removeNote(); return .handled }
+                            .focused(focus, equals: .note(note.id))
+                            .onSubmit {
+                                // Return adds another note; Return on an empty one finishes.
+                                if note.text.trimmingCharacters(in: .whitespaces).isEmpty {
+                                    removeNote(note.id)
+                                } else {
+                                    addNote(after: note.id)
+                                }
+                            }
+                            .onKeyPress(.escape) {
+                                if note.text.isEmpty { removeNote(note.id) } else { focus.wrappedValue = .item(item.id) }
+                                return .handled
+                            }
                             .onKeyPress(.delete) {
-                                guard item.note.isEmpty else { return .ignored }
-                                removeNote()
+                                guard note.text.isEmpty else { return .ignored }
+                                removeNote(note.id)
                                 return .handled
                             }
                         if hovering {
-                            Button { removeNote() } label: { Image(systemName: "xmark.circle.fill") }
+                            Button { removeNote(note.id) } label: { Image(systemName: "xmark.circle.fill") }
                                 .buttonStyle(.borderless)
                                 .font(.system(size: 10))
                                 .foregroundStyle(.tertiary)
-                                .help("Remove note")
+                                .help("Remove this note")
                         }
                     }
                 }
@@ -81,8 +91,8 @@ struct ItemRow: View {
 
             if hovering {
                 HStack(spacing: 4) {
-                    Button { startNote() } label: { Image(systemName: "note.text") }
-                        .help("Add a side note")
+                    Button { addNote(after: nil) } label: { Image(systemName: "note.text.badge.plus") }
+                        .help("Add a note")
                     Button { showReminder = true } label: { Image(systemName: "bell") }
                         .help("Remind me")
                     Button { store.deleteItem(projectID, sectionID, item.id) } label: { Image(systemName: "trash") }
@@ -97,11 +107,13 @@ struct ItemRow: View {
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .onChange(of: focus.wrappedValue) { _, now in
-            // A note opened by accident disappears as soon as you click away from it empty.
-            if editingNote, now != .note(item.id),
-               item.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                editingNote = false
-                if !item.note.isEmpty { update { $0.note = "" } }
+            // Notes opened by accident disappear as soon as you click away from them empty.
+            let blank = item.notes.filter { $0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+            guard !blank.isEmpty else { return }
+            let stillEditing = blank.contains { now == .note($0.id) }
+            if !stillEditing {
+                let ids = Set(blank.map(\.id))
+                update { $0.notes.removeAll { ids.contains($0.id) } }
             }
         }
         .draggable(item.id.uuidString) {
@@ -120,8 +132,8 @@ struct ItemRow: View {
         }
         .contextMenu {
             Button(item.done ? "Mark Not Done" : "Mark Done") { update { $0.done.toggle() } }
-            Button(item.note.isEmpty ? "Add Note" : "Edit Note") { startNote() }
-            if !item.note.isEmpty { Button("Remove Note") { removeNote() } }
+            Button("Add Note") { addNote(after: nil) }
+            if !item.notes.isEmpty { Button("Remove All Notes") { update { $0.notes = [] } } }
             Button(item.remindAt == nil ? "Remind Me…" : "Change Reminder…") { showReminder = true }
             if item.remindAt != nil { Button("Clear Reminder") { update { $0.remindAt = nil } } }
             Divider()
@@ -143,15 +155,31 @@ struct ItemRow: View {
         DispatchQueue.main.async { focus.wrappedValue = .item(id) }
     }
 
-    private func startNote() {
-        editingNote = true
-        DispatchQueue.main.async { focus.wrappedValue = .note(item.id) }
+    private func noteBinding(_ id: UUID) -> Binding<String> {
+        Binding(get: { item.notes.first { $0.id == id }?.text ?? "" },
+                set: { v in update { i in
+                    if let k = i.notes.firstIndex(where: { $0.id == id }) { i.notes[k].text = v }
+                } })
     }
 
-    private func removeNote() {
-        editingNote = false
-        if !item.note.isEmpty { update { $0.note = "" } }
-        focus.wrappedValue = .item(item.id)
+    /// Adds an empty note (at the end, or right after `after`) and puts the cursor in it.
+    private func addNote(after: UUID?) {
+        let note = ItemNote()
+        update { i in
+            if let after, let k = i.notes.firstIndex(where: { $0.id == after }) {
+                i.notes.insert(note, at: k + 1)
+            } else {
+                i.notes.append(note)
+            }
+        }
+        DispatchQueue.main.async { focus.wrappedValue = .note(note.id) }
+    }
+
+    private func removeNote(_ id: UUID) {
+        let k = item.notes.firstIndex { $0.id == id }
+        update { $0.notes.removeAll { $0.id == id } }
+        // Cursor goes to the note above, or back to the task.
+        if let k, k > 0 { focus.wrappedValue = .note(item.notes[k - 1].id) } else { focus.wrappedValue = .item(item.id) }
     }
 }
 

@@ -33,7 +33,7 @@ enum Reminders {
                 }
             }
         }
-        let signature = wanted.map { "\($0.2.id)\($0.3.timeIntervalSince1970)\($0.2.title)\($0.2.note)" }.joined()
+        let signature = wanted.map { "\($0.2.id)\($0.3.timeIntervalSince1970)\($0.2.title)\($0.2.noteText)" }.joined()
         guard signature != lastSignature else { return }
         lastSignature = signature
 
@@ -44,7 +44,7 @@ enum Reminders {
             let content = UNMutableNotificationContent()
             content.title = i.title.isEmpty ? "Reminder" : i.title
             content.subtitle = s.title.isEmpty ? p.name : "\(p.name) · \(s.title)"
-            content.body = i.note
+            content.body = i.noteText
             content.sound = .default
             content.categoryIdentifier = category
             content.userInfo = ["project": p.id.uuidString, "item": i.id.uuidString]

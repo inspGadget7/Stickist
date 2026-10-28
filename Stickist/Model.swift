@@ -9,24 +9,53 @@ enum StickyColor: String, Codable, CaseIterable, Identifiable {
     var name: String { rawValue.capitalized }
 }
 
+struct ItemNote: Codable, Identifiable, Hashable {
+    var id = UUID()
+    var text = ""
+}
+
 struct ChecklistItem: Codable, Identifiable, Hashable {
     var id = UUID()
     var title = ""
     var done = false
-    var note = ""
+    var notes: [ItemNote] = []
     var remindAt: Date?
     var updatedAt = Date()
 
     init() {}
+
+    /// All notes as one block of text (used for reminder notifications).
+    var noteText: String {
+        notes.map(\.text).filter { !$0.isEmpty }.joined(separator: "\n")
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, title, done, notes, note, remindAt, updatedAt
+    }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
         title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
         done = try c.decodeIfPresent(Bool.self, forKey: .done) ?? false
-        note = try c.decodeIfPresent(String.self, forKey: .note) ?? ""
+        if let list = try c.decodeIfPresent([ItemNote].self, forKey: .notes) {
+            notes = list
+        } else if let single = try c.decodeIfPresent(String.self, forKey: .note), !single.isEmpty {
+            notes = [ItemNote(text: single)]   // files from the one-note version
+        }
         remindAt = try c.decodeIfPresent(Date.self, forKey: .remindAt)
         updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt) ?? .distantPast
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(title, forKey: .title)
+        try c.encode(done, forKey: .done)
+        try c.encode(notes, forKey: .notes)
+        try c.encode(noteText, forKey: .note)   // so an older copy of the app on the other Mac still sees them
+        try c.encodeIfPresent(remindAt, forKey: .remindAt)
+        try c.encode(updatedAt, forKey: .updatedAt)
     }
 }
 
