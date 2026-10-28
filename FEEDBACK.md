@@ -19,7 +19,7 @@ Fixed in code but not yet built on the Mac mini:
 
 | # | Request | Status | Notes |
 |---|---|---|---|
-| 6 | Share a project so another person can use the same one | 💬 | Recommended: share a project through a shared iCloud Drive folder (free, no server). Waiting on: is the other person on a Mac with iCloud, and should they edit or only view? |
+| 6 | Share a project so another person can edit it, with a light "who changed what" | 💬 | Option A (shared iCloud Drive folder) chosen. Mockup sent: initials in the top bar, a dot on items changed by others, the last editor shown on hover, and a 🕘 activity popover (last 200 changes). Waiting for approval |
 
 ## Deployed and confirmed
 
