@@ -1,0 +1,19 @@
+# Test feedback log
+
+Dave's observations from testing, and what was done about each.
+Status: ✅ fixed in code · 🔨 in progress · 💬 needs a decision · ⏸ parked
+
+## Waiting to be redeployed
+
+Fixed in code but not yet built on the Mac mini:
+
+| # | Observation | Status | Fix |
+|---|---|---|---|
+| 1 | A note opened by accident can't be removed | ✅ | Empty notes disappear when you click away. Esc, Delete on an empty note, a hover ⓧ and right-click → Remove note all clear one |
+| 2 | No delete button for tasks | ✅ | 🗑 appears when you hover a task. Right-click → Delete also works |
+| 3 | A typed task only saves after pressing Return | ✅ | It also saves when you click elsewhere in the window or switch to another window or app |
+| 4 | Want more than one note per task | ✅ | Each task has a list of notes. Return adds the next one, and each note has its own ⓧ. Existing notes are migrated |
+
+## Deployed and confirmed
+
+_(none yet)_
