@@ -36,6 +36,20 @@ Repeat on the second Mac. Both read the same file, so projects show up on both.
 
 Each project window remembers its own size and position.
 
+## Sharing a project
+
+1. In the Projects window, right-click a project → **Share…**. It moves into its own iCloud Drive folder named `Stickist · <project>`.
+2. In Finder, right-click that folder → **Share…** → **Collaborate**, set "Can make changes", and send the invite.
+3. The other person needs Stickist on their Mac. Once they accept, the project appears in their Projects window.
+
+On shared projects:
+- Initials of the people working on it show in the top bar.
+- A dot marks items someone else changed since you last opened the project.
+- Hovering an item shows who changed it last and when.
+- The 🕘 button opens the activity log, which keeps the last 200 changes.
+
+Set the name others see under **Stickist → Settings**. Removing a shared project moves its folder to the Trash. If you're the owner, that stops sharing for everyone. If it was shared with you, you leave the share.
+
 ## How it stays light
 
 - Native SwiftUI. No web view and no Electron.
