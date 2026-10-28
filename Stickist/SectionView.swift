@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 
 struct SectionView: View {
     let projectID: UUID
@@ -98,15 +99,25 @@ struct SectionView: View {
             TextField("Add item", text: $newTitle)
                 .textFieldStyle(.plain)
                 .focused(focus, equals: .newItem(section.id))
-                .onSubmit {
-                    let t = newTitle.trimmingCharacters(in: .whitespaces)
-                    guard !t.isEmpty else { return }
-                    store.addItem(projectID, section.id, title: t)
-                    newTitle = ""
-                    DispatchQueue.main.async { focus.wrappedValue = .newItem(section.id) }
-                }
+                .onSubmit { commitNewItem(keepTyping: true) }
         }
         .padding(.vertical, 3)
+        // Typed text becomes an item even without Return: when you click elsewhere,
+        // or switch to another window or app.
+        .onChange(of: focus.wrappedValue) { old, now in
+            if old == .newItem(section.id), now != old { commitNewItem(keepTyping: false) }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in
+            commitNewItem(keepTyping: false)
+        }
+    }
+
+    private func commitNewItem(keepTyping: Bool) {
+        let t = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        newTitle = ""
+        guard !t.isEmpty else { return }
+        store.addItem(projectID, section.id, title: t)
+        if keepTyping { DispatchQueue.main.async { focus.wrappedValue = .newItem(section.id) } }
     }
 
     private func previousID(of id: UUID) -> UUID? {

@@ -85,6 +85,8 @@ struct ItemRow: View {
                         .help("Add a side note")
                     Button { showReminder = true } label: { Image(systemName: "bell") }
                         .help("Remind me")
+                    Button { store.deleteItem(projectID, sectionID, item.id) } label: { Image(systemName: "trash") }
+                        .help("Delete item")
                 }
                 .buttonStyle(.borderless)
                 .font(.system(size: 11))

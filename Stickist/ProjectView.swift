@@ -60,6 +60,8 @@ struct ProjectView: View {
                     .padding(.horizontal, 10)
                     .padding(.bottom, 12)
                 }
+                // Clicking empty space ends editing (and saves a half-typed item).
+                .background { Color.clear.contentShape(Rectangle()).onTapGesture { focus = nil } }
             }
         }
         .environment(\.colorScheme, project.tint > 0.35 ? .light : colorSchemeFromSystem)
