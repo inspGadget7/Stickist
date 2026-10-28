@@ -1,18 +1,29 @@
 import Foundation
 import Observation
 
-/// Holds everything in memory (a few KB) and keeps it in sync with one JSON file
-/// in iCloud Drive. No timers or polling: it saves 0.4s after you stop typing and
-/// reloads only when macOS reports the folder changed or the app comes to the front.
+/// A shared project: its own file inside a folder shared through iCloud Drive.
+struct SharedProject {
+    var folder: URL
+    var file: SharedProjectFile
+    var lastDiskBytes: Data?
+    var fileURL: URL { folder.appending(path: SharedProjectFile.fileName) }
+}
+
+/// Holds everything in memory (a few KB) and keeps it in sync with small JSON files
+/// in iCloud Drive: one for your private projects, one per shared project.
+/// No timers or polling: it saves 0.4s after you stop typing and reloads only when
+/// macOS reports a folder changed or the app comes to the front.
 @MainActor @Observable
 final class Store {
     static let shared = Store()
 
     private(set) var data = AppData()
+    private(set) var sharedProjects: [SharedProject] = []
     /// Set if the file on disk can't be read. Saving is paused so nothing gets overwritten.
     private(set) var loadError: String?
     let folderURL: URL
-    let usesICloud: Bool
+    let iCloudRoot: URL?
+    var usesICloud: Bool { iCloudRoot != nil }
 
     @ObservationIgnored var openProject: ((UUID) -> Void)?
     @ObservationIgnored var openDashboard: (() -> Void)?
@@ -21,18 +32,24 @@ final class Store {
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var syncing = false
     @ObservationIgnored private var syncAgain = false
-    @ObservationIgnored private var watcher: DispatchSourceFileSystemObject?
+    @ObservationIgnored private var watchers: [URL: DispatchSourceFileSystemObject] = [:]
+
+    /// The name shown to the people you share with. Set in Stickist → Settings.
+    var myName: String {
+        let n = UserDefaults.standard.string(forKey: "displayName")?.trimmingCharacters(in: .whitespaces) ?? ""
+        return n.isEmpty ? NSFullUserName() : n
+    }
 
     private init() {
         let fm = FileManager.default
         let icloud = fm.homeDirectoryForCurrentUser
             .appending(path: "Library/Mobile Documents/com~apple~CloudDocs", directoryHint: .isDirectory)
         if fm.fileExists(atPath: icloud.path) {
+            iCloudRoot = icloud
             folderURL = icloud.appending(path: "Stickist", directoryHint: .isDirectory)
-            usesICloud = true
         } else {
+            iCloudRoot = nil
             folderURL = URL.applicationSupportDirectory.appending(path: "Stickist", directoryHint: .isDirectory)
-            usesICloud = false
         }
         fileURL = folderURL.appending(path: "stickist.json")
         try? fm.createDirectory(at: folderURL, withIntermediateDirectories: true)
@@ -46,17 +63,36 @@ final class Store {
                 loadError = "Couldn't read \(fileURL.lastPathComponent): \(error.localizedDescription)"
             }
         }
+        findSharedProjects()
     }
 
     func start() {
-        startWatching()
-        Reminders.reconcile(data)
+        watch(folderURL)
+        if let iCloudRoot { watch(iCloudRoot) }   // a newly accepted share appears here
+        Reminders.reconcile(projects)
         Task { await sync() }
     }
 
     // MARK: - Lookup
 
-    func project(_ id: UUID) -> Project? { data.projects.first { $0.id == id } }
+    /// Private and shared projects together, as the Projects window lists them.
+    var projects: [Project] {
+        let shared = sharedProjects.map(\.file.project)
+        let sharedIDs = Set(shared.map(\.id))
+        return data.projects.filter { !sharedIDs.contains($0.id) } + shared
+    }
+
+    func project(_ id: UUID) -> Project? { projects.first { $0.id == id } }
+
+    func isShared(_ id: UUID) -> Bool { sharedProjects.contains { $0.file.project.id == id } }
+
+    func sharedFile(_ id: UUID) -> SharedProjectFile? {
+        sharedProjects.first { $0.file.project.id == id }?.file
+    }
+
+    func sharedFolder(_ id: UUID) -> URL? {
+        sharedProjects.first { $0.file.project.id == id }?.folder
+    }
 
     // MARK: - Projects
 
@@ -70,7 +106,18 @@ final class Store {
         return p.id
     }
 
+    /// Every edit goes through here. On a shared project it also records who did what.
     func updateProject(_ pid: UUID, _ body: (inout Project) -> Void) {
+        if let k = sharedProjects.firstIndex(where: { $0.file.project.id == pid }) {
+            let before = sharedProjects[k].file.project
+            body(&sharedProjects[k].file.project)
+            sharedProjects[k].file.project.updatedAt = Date()
+            let after = sharedProjects[k].file.project
+            Activity.record(Activity.changes(from: before, to: after), by: myName,
+                            into: &sharedProjects[k].file.activity)
+            changed()
+            return
+        }
         guard let i = data.projects.firstIndex(where: { $0.id == pid }) else { return }
         body(&data.projects[i])
         data.projects[i].updatedAt = Date()
@@ -78,15 +125,60 @@ final class Store {
     }
 
     func deleteProject(_ pid: UUID) {
-        guard let p = project(pid) else { return }
-        let now = Date()
-        bury(pid, now)
-        for s in p.sections {
-            bury(s.id, now)
-            s.items.forEach { bury($0.id, now) }
+        if let folder = sharedFolder(pid) {
+            // Moving the shared folder to the Trash takes you off the share
+            // (or, for the owner, stops sharing it).
+            try? FileManager.default.trashItem(at: folder, resultingItemURL: nil)
+            unwatch(folder)
+            sharedProjects.removeAll { $0.folder == folder }
+            Reminders.reconcile(projects)
+            return
         }
+        guard let p = project(pid) else { return }
+        bury([pid] + p.sections.map(\.id) + p.sections.flatMap { $0.items.map(\.id) }, in: pid)
         data.projects.removeAll { $0.id == pid }
         changed()
+    }
+
+    /// Moves a private project into its own iCloud Drive folder, ready to share in Finder.
+    /// Returns the folder.
+    func shareProject(_ pid: UUID) throws -> URL {
+        guard let root = iCloudRoot else { throw ShareError.noICloud }
+        guard let p = data.projects.first(where: { $0.id == pid }) else { throw ShareError.notFound }
+        let fm = FileManager.default
+        let base = "Stickist · " + p.name.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
+        var folder = root.appending(path: base, directoryHint: .isDirectory)
+        var n = 2
+        while fm.fileExists(atPath: folder.path) {
+            folder = root.appending(path: "\(base) \(n)", directoryHint: .isDirectory)
+            n += 1
+        }
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+
+        var file = SharedProjectFile(project: p)
+        Activity.record([("shared", p.name, p.id)], by: myName, into: &file.activity)
+        let bytes = try Self.encoder.encode(file)
+        guard Self.coordinatedWrite(bytes, to: folder.appending(path: SharedProjectFile.fileName),
+                                    backupDir: nil, resolveConflicts: false) else { throw ShareError.writeFailed }
+
+        sharedProjects.append(SharedProject(folder: folder, file: file, lastDiskBytes: bytes))
+        watch(folder)
+        // It now lives in the shared folder, so it leaves your private list (on both Macs).
+        data.tombstones[pid.uuidString] = Date()
+        data.projects.removeAll { $0.id == pid }
+        changed()
+        return folder
+    }
+
+    enum ShareError: LocalizedError {
+        case noICloud, notFound, writeFailed
+        var errorDescription: String? {
+            switch self {
+            case .noICloud: "iCloud Drive is turned off on this Mac. Turn it on in System Settings → Apple Account → iCloud."
+            case .notFound: "That project couldn't be found."
+            case .writeFailed: "Couldn't create the shared folder in iCloud Drive."
+            }
+        }
     }
 
     // MARK: - Sections
@@ -108,9 +200,7 @@ final class Store {
 
     func deleteSection(_ pid: UUID, _ sid: UUID) {
         guard let s = project(pid)?.sections.first(where: { $0.id == sid }) else { return }
-        let now = Date()
-        bury(sid, now)
-        s.items.forEach { bury($0.id, now) }
+        bury([sid] + s.items.map(\.id), in: pid)
         updateProject(pid) { $0.sections.removeAll { $0.id == sid } }
     }
 
@@ -130,6 +220,7 @@ final class Store {
     func addItem(_ pid: UUID, _ sid: UUID, title: String = "", after: UUID? = nil) -> UUID {
         var item = ChecklistItem()
         item.title = title
+        item.editedBy = myName
         updateSection(pid, sid) { s in
             if let after, let k = s.items.firstIndex(where: { $0.id == after }) {
                 s.items.insert(item, at: k + 1)
@@ -141,26 +232,30 @@ final class Store {
     }
 
     func updateItem(_ pid: UUID, _ sid: UUID, _ iid: UUID, _ body: (inout ChecklistItem) -> Void) {
+        let me = myName
         updateSection(pid, sid) { s in
             guard let k = s.items.firstIndex(where: { $0.id == iid }) else { return }
             body(&s.items[k])
             s.items[k].updatedAt = Date()
+            s.items[k].editedBy = me
         }
     }
 
     func deleteItem(_ pid: UUID, _ sid: UUID, _ iid: UUID) {
-        bury(iid, Date())
+        bury([iid], in: pid)
         updateSection(pid, sid) { $0.items.removeAll { $0.id == iid } }
     }
 
     /// Moves an item (from any section of the project) into `sid`, before `before` or at the end.
     func moveItem(_ pid: UUID, _ iid: UUID, to sid: UUID, before: UUID?) {
         guard iid != before else { return }
+        let me = myName
         updateProject(pid) { p in
             guard let from = p.sections.firstIndex(where: { $0.items.contains { $0.id == iid } }),
                   p.sections.contains(where: { $0.id == sid }) else { return }
             var item = p.sections[from].items.first { $0.id == iid }!
             item.updatedAt = Date()
+            item.editedBy = me
             p.sections[from].items.removeAll { $0.id == iid }
             p.sections[from].updatedAt = Date()
             let to = p.sections.firstIndex { $0.id == sid }!
@@ -175,7 +270,7 @@ final class Store {
 
     /// Used by the "Mark Done" button on a reminder notification.
     func markDone(itemID: UUID) {
-        for p in data.projects {
+        for p in projects {
             for s in p.sections where s.items.contains(where: { $0.id == itemID }) {
                 updateItem(p.id, s.id, itemID) { $0.done = true }
                 return
@@ -185,7 +280,14 @@ final class Store {
 
     // MARK: - Saving & syncing
 
-    private func bury(_ id: UUID, _ when: Date) { data.tombstones[id.uuidString] = when }
+    private func bury(_ ids: [UUID], in pid: UUID) {
+        let now = Date()
+        if let k = sharedProjects.firstIndex(where: { $0.file.project.id == pid }) {
+            ids.forEach { sharedProjects[k].file.tombstones[$0.uuidString] = now }
+        } else {
+            ids.forEach { data.tombstones[$0.uuidString] = now }
+        }
+    }
 
     private func changed() {
         saveTask?.cancel()
@@ -196,33 +298,79 @@ final class Store {
         }
     }
 
-    /// Read the file, merge in anything the other Mac wrote, write back if different.
+    /// Read every file, merge in what the other Mac or person wrote, write back if different.
     func sync() async {
         if syncing { syncAgain = true; return }
         syncing = true
         defer { syncing = false }
         repeat {
             syncAgain = false
-            let url = fileURL
-            let disk = await Task.detached { Self.readDisk(url) }.value
-            guard apply(disk), let out = bytesToWrite(over: disk) else { continue }
-            let backups = folderURL.appending(path: "Backups", directoryHint: .isDirectory)
-            let ok = await Task.detached {
-                Self.coordinatedWrite(out, to: url, backupDir: backups, resolveConflicts: !disk.conflicts.isEmpty)
-            }.value
-            if ok { lastDiskBytes = out }
+            findSharedProjects()
+            await syncPrivate()
+            for folder in sharedProjects.map(\.folder) { await syncShared(folder) }
         } while syncAgain
-        Reminders.reconcile(data)
+        Reminders.reconcile(projects)
+    }
+
+    private func syncPrivate() async {
+        let url = fileURL
+        let disk = await Task.detached { Self.readDisk(url) }.value
+        guard apply(disk), let out = bytesToWrite(over: disk) else { return }
+        let backups = folderURL.appending(path: "Backups", directoryHint: .isDirectory)
+        let ok = await Task.detached {
+            Self.coordinatedWrite(out, to: url, backupDir: backups, resolveConflicts: !disk.conflicts.isEmpty)
+        }.value
+        if ok { lastDiskBytes = out }
+    }
+
+    private func syncShared(_ folder: URL) async {
+        let url = folder.appending(path: SharedProjectFile.fileName)
+        let disk = await Task.detached { Self.readDisk(url) }.value
+        guard !disk.failed, let k = sharedProjects.firstIndex(where: { $0.folder == folder }) else { return }
+        var entry = sharedProjects[k]
+        for extra in disk.conflicts {
+            if let other = try? Self.decoder.decode(SharedProjectFile.self, from: extra) {
+                entry.file = Merge.shared(local: entry.file, remote: other)
+            }
+        }
+        if let main = disk.main, main != entry.lastDiskBytes {
+            // Unreadable (e.g. written by a newer version): leave it alone rather than overwrite.
+            guard let remote = try? Self.decoder.decode(SharedProjectFile.self, from: main) else { return }
+            entry.file = Merge.shared(local: entry.file, remote: remote)
+            entry.lastDiskBytes = main
+        }
+        sharedProjects[k] = entry
+        // Never recreate a shared file that isn't there yet; iCloud may still be downloading it.
+        guard disk.main != nil, let out = try? Self.encoder.encode(entry.file),
+              out != disk.main || !disk.conflicts.isEmpty else { return }
+        let ok = await Task.detached {
+            Self.coordinatedWrite(out, to: url, backupDir: nil, resolveConflicts: !disk.conflicts.isEmpty)
+        }.value
+        if ok, let j = sharedProjects.firstIndex(where: { $0.folder == folder }) {
+            sharedProjects[j].lastDiskBytes = out
+        }
     }
 
     /// Blocking save for app quit.
     func flushNow() {
         saveTask?.cancel()
         let disk = Self.readDisk(fileURL)
-        guard apply(disk), let out = bytesToWrite(over: disk) else { return }
-        if Self.coordinatedWrite(out, to: fileURL, backupDir: folderURL.appending(path: "Backups"),
+        if apply(disk), let out = bytesToWrite(over: disk),
+           Self.coordinatedWrite(out, to: fileURL, backupDir: folderURL.appending(path: "Backups"),
                                  resolveConflicts: !disk.conflicts.isEmpty) {
             lastDiskBytes = out
+        }
+        for entry in sharedProjects {
+            guard let out = try? Self.encoder.encode(entry.file), out != entry.lastDiskBytes else { continue }
+            // Merge first so a last-second edit from someone else isn't lost.
+            var file = entry.file
+            if let main = Self.readDisk(entry.fileURL).main, main != entry.lastDiskBytes,
+               let remote = try? Self.decoder.decode(SharedProjectFile.self, from: main) {
+                file = Merge.shared(local: file, remote: remote)
+            }
+            if let merged = try? Self.encoder.encode(file) {
+                _ = Self.coordinatedWrite(merged, to: entry.fileURL, backupDir: nil, resolveConflicts: false)
+            }
         }
     }
 
@@ -258,8 +406,38 @@ final class Store {
         return out
     }
 
-    private func startWatching() {
-        let fd = open(folderURL.path, O_EVTONLY)
+    /// Looks at the top level of iCloud Drive for shared project folders: ones you
+    /// shared, and ones others shared with you (they appear there once accepted).
+    /// One directory listing, so it's cheap to run on every sync.
+    private func findSharedProjects() {
+        guard let root = iCloudRoot else { return }
+        let fm = FileManager.default
+        let folders = (try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: [.isDirectoryKey],
+                                                   options: [.skipsHiddenFiles])) ?? []
+        var present = Set<URL>()
+        for folder in folders where (try? folder.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true {
+            let file = folder.appending(path: SharedProjectFile.fileName)
+            let placeholder = folder.appending(path: ".\(SharedProjectFile.fileName).icloud")
+            if fm.fileExists(atPath: placeholder.path) { try? fm.startDownloadingUbiquitousItem(at: file) }
+            guard fm.fileExists(atPath: file.path) else { continue }
+            present.insert(folder.standardizedFileURL)
+            guard !sharedProjects.contains(where: { $0.folder.standardizedFileURL == folder.standardizedFileURL }),
+                  let bytes = Self.readDisk(file).main,
+                  let decoded = try? Self.decoder.decode(SharedProjectFile.self, from: bytes),
+                  !sharedProjects.contains(where: { $0.file.project.id == decoded.project.id }) else { continue }
+            sharedProjects.append(SharedProject(folder: folder, file: decoded, lastDiskBytes: bytes))
+            watch(folder)
+        }
+        // Folders that were removed or un-shared drop off the list.
+        for gone in sharedProjects where !present.contains(gone.folder.standardizedFileURL) {
+            unwatch(gone.folder)
+        }
+        sharedProjects.removeAll { !present.contains($0.folder.standardizedFileURL) }
+    }
+
+    private func watch(_ folder: URL) {
+        guard watchers[folder] == nil else { return }
+        let fd = open(folder.path, O_EVTONLY)
         guard fd >= 0 else { return }
         let src = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd,
                                                             eventMask: [.write, .rename, .delete],
@@ -269,7 +447,11 @@ final class Store {
         }
         src.setCancelHandler { close(fd) }
         src.resume()
-        watcher = src
+        watchers[folder] = src
+    }
+
+    private func unwatch(_ folder: URL) {
+        watchers.removeValue(forKey: folder)?.cancel()
     }
 
     private func changedOnDisk() {
@@ -316,7 +498,7 @@ final class Store {
         return state
     }
 
-    nonisolated private static func coordinatedWrite(_ bytes: Data, to url: URL, backupDir: URL,
+    nonisolated private static func coordinatedWrite(_ bytes: Data, to url: URL, backupDir: URL?,
                                                      resolveConflicts: Bool) -> Bool {
         var ok = false
         var coordError: NSError?
@@ -328,7 +510,7 @@ final class Store {
                 try? NSFileVersion.removeOtherVersionsOfItem(at: u)
             }
         }
-        if ok { dailyBackup(bytes, in: backupDir) }
+        if ok, let backupDir { dailyBackup(bytes, in: backupDir) }
         return ok
     }
 

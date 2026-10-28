@@ -24,6 +24,8 @@ struct StickistApp: App {
         .windowStyle(.hiddenTitleBar)
         .windowResizability(.contentMinSize)
         .defaultSize(width: 320, height: 420)
+
+        Settings { SettingsView() }
     }
 }
 

@@ -27,6 +27,9 @@ struct ProjectView: View {
     @State private var handle = WindowHandle()
     @State private var collapsed = false
     @State private var showAppearance = false
+    @State private var showActivity = false
+    /// Edits by others after this get a dot. Set from the last time this window was opened.
+    @State private var seenSince = Date.distantFuture
     @AppStorage private var floating: Bool
     @FocusState private var focus: Field?
 
@@ -45,7 +48,7 @@ struct ProjectView: View {
                     VStack(alignment: .leading, spacing: 10) {
                         ForEach(project.sections) { section in
                             SectionView(projectID: project.id, section: section,
-                                        accent: project.color.color, focus: $focus)
+                                        accent: project.color.color, focus: $focus, share: shareContext)
                         }
                         Button {
                             let sid = store.addSection(to: project.id)
@@ -74,10 +77,20 @@ struct ProjectView: View {
                                    autosaveName: "project.\(project.id.uuidString)",
                                    floating: floating))
         .navigationTitle(project.name)
-        .onAppear { if store.openDashboard == nil { store.openDashboard = { openWindow(id: "dashboard") } } }
+        .onAppear {
+            if store.openDashboard == nil { store.openDashboard = { openWindow(id: "dashboard") } }
+            let key = "seen.\(project.id.uuidString)"
+            let last = UserDefaults.standard.double(forKey: key)
+            seenSince = last > 0 ? Date(timeIntervalSince1970: last) : Date()
+            UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: key)
+        }
     }
 
     @Environment(\.colorScheme) private var colorSchemeFromSystem
+
+    private var shareContext: ShareContext? {
+        store.isShared(project.id) ? ShareContext(me: store.myName, seenSince: seenSince) : nil
+    }
 
     private var header: some View {
         HStack(spacing: 8) {
@@ -90,9 +103,27 @@ struct ProjectView: View {
 
             Spacer(minLength: 8)
 
+            if let file = store.sharedFile(project.id) {
+                let people = file.people
+                HStack(spacing: -5) {
+                    ForEach(people.prefix(2), id: \.self) { Avatar(name: $0, size: 18) }
+                    if people.count > 2 {
+                        Text("+\(people.count - 2)").font(.caption2).foregroundStyle(.secondary).padding(.leading, 7)
+                    }
+                }
+            }
+
             Text("\(project.doneCount)/\(project.totalCount)")
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
+
+            if let file = store.sharedFile(project.id) {
+                Button { showActivity.toggle() } label: { Image(systemName: "clock") }
+                    .help("Activity")
+                    .popover(isPresented: $showActivity, arrowEdge: .bottom) {
+                        ActivityView(file: file, me: store.myName)
+                    }
+            }
 
             Button { openWindow(id: "dashboard") } label: { Image(systemName: "square.grid.2x2") }
                 .help("Show all projects (⌘0)")

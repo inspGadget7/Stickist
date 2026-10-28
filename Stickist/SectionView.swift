@@ -6,6 +6,7 @@ struct SectionView: View {
     let section: ProjectSection
     let accent: Color
     var focus: FocusState<Field?>.Binding
+    var share: ShareContext? = nil
     @Environment(Store.self) private var store
     @State private var newTitle = ""
     @State private var dropTarget = false
@@ -17,7 +18,7 @@ struct SectionView: View {
                 ForEach(section.items) { item in
                     ItemRow(projectID: projectID, sectionID: section.id, item: item,
                             accent: section.color?.color ?? accent, focus: focus,
-                            previousID: previousID(of: item.id))
+                            previousID: previousID(of: item.id), share: share)
                 }
                 newItemField
             }

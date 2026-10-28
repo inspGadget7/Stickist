@@ -8,9 +8,11 @@ struct DashboardView: View {
     @State private var newName = ""
     @State private var showArchived = false
     @State private var pendingDelete: Project?
+    @State private var justShared: URL?
+    @State private var shareError: String?
 
     private var visible: [Project] {
-        store.data.projects.filter { $0.archived == showArchived }
+        store.projects.filter { $0.archived == showArchived }
     }
 
     var body: some View {
@@ -39,7 +41,7 @@ struct DashboardView: View {
             ScrollView {
                 LazyVStack(spacing: 8) {
                     ForEach(visible) { p in
-                        ProjectCard(project: p)
+                        ProjectCard(project: p, shared: store.isShared(p.id))
                             .onTapGesture { openWindow(id: "project", value: p.id) }
                             .contextMenu { menu(for: p) }
                     }
@@ -72,11 +74,35 @@ struct DashboardView: View {
         }
         .confirmationDialog("Delete “\(pendingDelete?.name ?? "")”?",
                             isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } })) {
-            Button("Delete Project", role: .destructive) {
+            Button(pendingDelete.map { store.isShared($0.id) } == true ? "Remove Shared Project" : "Delete Project",
+                   role: .destructive) {
                 if let p = pendingDelete { store.deleteProject(p.id) }
             }
         } message: {
-            Text("This removes it from both Macs. Daily backups are kept in the Stickist folder in iCloud Drive.")
+            if let p = pendingDelete, store.isShared(p.id) {
+                Text("Its folder goes to the Trash. If you shared it, this stops sharing for everyone; if someone shared it with you, you leave the share.")
+            } else {
+                Text("This removes it from both Macs. Daily backups are kept in the Stickist folder in iCloud Drive.")
+            }
+        }
+        .alert("Ready to share", isPresented: Binding(get: { justShared != nil }, set: { if !$0 { justShared = nil } })) {
+            Button("Show in Finder") {
+                if let f = justShared { NSWorkspace.shared.activateFileViewerSelecting([f]) }
+            }
+            Button("Later", role: .cancel) {}
+        } message: {
+            Text("""
+            The project now lives in the iCloud Drive folder “\(justShared?.lastPathComponent ?? "")”.
+
+            To invite someone: in Finder, right-click that folder → Share… → choose Collaborate, \
+            set “Can make changes”, and send the invite. They need Stickist on their Mac; the \
+            project appears in their Projects window once they accept.
+            """)
+        }
+        .alert("Couldn't share", isPresented: Binding(get: { shareError != nil }, set: { if !$0 { shareError = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(shareError ?? "")
         }
     }
 
@@ -98,12 +124,21 @@ struct DashboardView: View {
         }
         Button(p.archived ? "Unarchive" : "Archive") { store.updateProject(p.id) { $0.archived.toggle() } }
         Divider()
+        if let folder = store.sharedFolder(p.id) {
+            Button("Show Shared Folder in Finder") { NSWorkspace.shared.activateFileViewerSelecting([folder]) }
+        } else if store.usesICloud {
+            Button("Share…") {
+                do { justShared = try store.shareProject(p.id) } catch { shareError = error.localizedDescription }
+            }
+        }
+        Divider()
         Button("Delete…", role: .destructive) { pendingDelete = p }
     }
 }
 
 struct ProjectCard: View {
     let project: Project
+    var shared = false
 
     var body: some View {
         HStack(spacing: 10) {
@@ -111,6 +146,10 @@ struct ProjectCard: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
                     Text(project.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                    if shared {
+                        Image(systemName: "person.2.fill").font(.system(size: 10)).foregroundStyle(.secondary)
+                            .help("Shared project")
+                    }
                     Spacer()
                     Text("\(project.doneCount)/\(project.totalCount)")
                         .font(.caption.monospacedDigit()).foregroundStyle(.secondary)

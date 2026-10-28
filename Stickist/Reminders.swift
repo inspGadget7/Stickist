@@ -23,10 +23,10 @@ enum Reminders {
 
     /// Makes the scheduled notifications match the data. Cheap no-op when nothing changed.
     @MainActor
-    static func reconcile(_ data: AppData) {
+    static func reconcile(_ projects: [Project]) {
         let now = Date()
         var wanted: [(Project, ProjectSection, ChecklistItem, Date)] = []
-        for p in data.projects where !p.archived {
+        for p in projects where !p.archived {
             for s in p.sections {
                 for i in s.items {
                     if !i.done, let at = i.remindAt, at > now { wanted.append((p, s, i, at)) }

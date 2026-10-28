@@ -9,6 +9,7 @@ struct ItemRow: View {
     let accent: Color
     var focus: FocusState<Field?>.Binding
     let previousID: UUID?
+    var share: ShareContext? = nil
     @Environment(Store.self) private var store
     @State private var hovering = false
     @State private var showReminder = false
@@ -89,8 +90,19 @@ struct ItemRow: View {
 
             Spacer(minLength: 0)
 
+            if !hovering, isNewFromSomeoneElse, let who = item.editedBy {
+                Circle().fill(People.color(who)).frame(width: 7, height: 7)
+                    .help("Changed by \(who)")
+            }
+
             if hovering {
                 HStack(spacing: 4) {
+                    if share != nil, let who = item.editedBy {
+                        Text("\(People.displayName(who, me: share!.me)) · \(People.short(item.updatedAt))")
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundStyle(People.color(who))
+                            .padding(.trailing, 2)
+                    }
                     Button { addNote(after: nil) } label: { Image(systemName: "note.text.badge.plus") }
                         .help("Add a note")
                     Button { showReminder = true } label: { Image(systemName: "bell") }
@@ -139,6 +151,11 @@ struct ItemRow: View {
             Divider()
             Button("Delete", role: .destructive) { store.deleteItem(projectID, sectionID, item.id) }
         }
+    }
+
+    private var isNewFromSomeoneElse: Bool {
+        guard let share, let who = item.editedBy else { return false }
+        return who != share.me && item.updatedAt > share.seenSince
     }
 
     private func update(_ body: (inout ChecklistItem) -> Void) {

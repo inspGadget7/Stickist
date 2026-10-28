@@ -21,6 +21,8 @@ struct ChecklistItem: Codable, Identifiable, Hashable {
     var notes: [ItemNote] = []
     var remindAt: Date?
     var updatedAt = Date()
+    /// Display name of whoever changed it last (shown on shared projects).
+    var editedBy: String?
 
     init() {}
 
@@ -30,7 +32,7 @@ struct ChecklistItem: Codable, Identifiable, Hashable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, title, done, notes, note, remindAt, updatedAt
+        case id, title, done, notes, note, remindAt, updatedAt, editedBy
     }
 
     init(from decoder: Decoder) throws {
@@ -45,6 +47,7 @@ struct ChecklistItem: Codable, Identifiable, Hashable {
         }
         remindAt = try c.decodeIfPresent(Date.self, forKey: .remindAt)
         updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt) ?? .distantPast
+        editedBy = try c.decodeIfPresent(String.self, forKey: .editedBy)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -56,6 +59,7 @@ struct ChecklistItem: Codable, Identifiable, Hashable {
         try c.encode(noteText, forKey: .note)   // so an older copy of the app on the other Mac still sees them
         try c.encodeIfPresent(remindAt, forKey: .remindAt)
         try c.encode(updatedAt, forKey: .updatedAt)
+        try c.encodeIfPresent(editedBy, forKey: .editedBy)
     }
 }
 
@@ -131,6 +135,122 @@ struct AppData: Codable {
     }
 }
 
+// MARK: - Shared projects
+
+/// One shared project, stored as its own file inside a folder shared through iCloud Drive.
+struct SharedProjectFile: Codable {
+    static let fileName = "stickist-project.json"
+    static let maxActivity = 200
+
+    var version = 1
+    var project: Project
+    var tombstones: [String: Date] = [:]
+    var activity: [ActivityEvent] = []
+
+    init(project: Project) { self.project = project }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        version = try c.decodeIfPresent(Int.self, forKey: .version) ?? 1
+        project = try c.decode(Project.self, forKey: .project)
+        tombstones = try c.decodeIfPresent([String: Date].self, forKey: .tombstones) ?? [:]
+        activity = try c.decodeIfPresent([ActivityEvent].self, forKey: .activity) ?? []
+    }
+
+    /// Everyone who has touched the project, most recent first.
+    var people: [String] {
+        var seen = Set<String>()
+        var out: [String] = []
+        let editors = project.sections.flatMap(\.items).sorted { $0.updatedAt > $1.updatedAt }.compactMap(\.editedBy)
+        for name in activity.map(\.who) + editors where seen.insert(name).inserted { out.append(name) }
+        return out
+    }
+}
+
+/// "Maria checked “Order parts”". `subject` is the item or section it's about.
+struct ActivityEvent: Codable, Identifiable, Hashable {
+    var id = UUID()
+    var at = Date()
+    var who: String
+    var verb: String
+    var target: String
+    var subject: UUID?
+}
+
+enum Activity {
+    /// Describes what changed between two versions of a project, as (verb, target, subject).
+    static func changes(from a: Project, to b: Project) -> [(String, String, UUID?)] {
+        var out: [(String, String, UUID?)] = []
+        if a.name != b.name { out.append(("renamed the project to", b.name, b.id)) }
+
+        let oldSections = Dictionary(a.sections.map { ($0.id, $0) }, uniquingKeysWith: { x, _ in x })
+        let newSections = Dictionary(b.sections.map { ($0.id, $0) }, uniquingKeysWith: { x, _ in x })
+        for s in b.sections {
+            if let old = oldSections[s.id] {
+                if old.title != s.title, !s.title.isEmpty {
+                    out.append((old.title.isEmpty ? "added section" : "renamed a section to", s.title, s.id))
+                }
+            } else if !s.title.isEmpty {
+                out.append(("added section", s.title, s.id))
+            }
+        }
+        for s in a.sections where newSections[s.id] == nil && !s.title.isEmpty {
+            out.append(("deleted section", s.title, s.id))
+        }
+
+        func index(_ p: Project) -> [UUID: (ChecklistItem, UUID)] {
+            var d: [UUID: (ChecklistItem, UUID)] = [:]
+            for s in p.sections { for i in s.items { d[i.id] = (i, s.id) } }
+            return d
+        }
+        let before = index(a), after = index(b)
+        for (id, (item, sid)) in after {
+            let name = item.title
+            guard let prior = before[id] else {
+                if !name.isEmpty { out.append(("added", name, id)) }
+                continue
+            }
+            let (old, oldSid) = prior
+            if old.title != name, !name.isEmpty { out.append((old.title.isEmpty ? "added" : "renamed", name, id)) }
+            if old.done != item.done { out.append((item.done ? "checked" : "unchecked", name, id)) }
+            if old.notes != item.notes { out.append(("edited notes on", name, id)) }
+            if old.remindAt != item.remindAt {
+                let verb = item.remindAt == nil ? "cleared the reminder on" : old.remindAt == nil ? "set a reminder on" : "changed the reminder on"
+                out.append((verb, name, id))
+            }
+            if oldSid != sid, let s = newSections[sid] {
+                out.append(("moved", "\(name)” to “\(s.title)", id))
+            }
+        }
+        for (id, (item, _)) in before where after[id] == nil && !item.title.isEmpty {
+            out.append(("deleted", item.title, id))
+        }
+        return out.filter { !$0.1.isEmpty }
+    }
+
+    /// Adds events, folding repeats (typing a title, toggling twice) from the same person
+    /// on the same thing within two minutes into one entry.
+    static func record(_ changes: [(String, String, UUID?)], by who: String, into log: inout [ActivityEvent]) {
+        let now = Date()
+        for (verb, target, subject) in changes {
+            if let k = log.prefix(10).firstIndex(where: {
+                $0.who == who && $0.subject == subject && now.timeIntervalSince($0.at) < 120 &&
+                ($0.verb == verb || ($0.verb == "added" && verb == "renamed") ||
+                 ($0.verb == "checked" && verb == "unchecked") || ($0.verb == "unchecked" && verb == "checked"))
+            }) {
+                var e = log.remove(at: k)
+                if e.verb != "added" { e.verb = verb }
+                e.target = target
+                e.at = now
+                log.insert(e, at: 0)
+            } else {
+                log.insert(ActivityEvent(who: who, verb: verb, target: target, subject: subject), at: 0)
+            }
+        }
+        if log.count > SharedProjectFile.maxActivity { log.removeLast(log.count - SharedProjectFile.maxActivity) }
+    }
+}
+
 // MARK: - Merging two copies (this Mac vs. the file iCloud brought in)
 
 protocol Mergeable: Identifiable where ID == UUID {
@@ -150,6 +270,19 @@ enum Merge {
         out.projects = list(local.projects, remote.projects, localFirst: true, dead) { l, r in
             project(l, r, dead)
         }
+        return out
+    }
+
+    static func shared(local: SharedProjectFile, remote: SharedProjectFile) -> SharedProjectFile {
+        var out = local
+        out.tombstones = local.tombstones.merging(remote.tombstones) { max($0, $1) }
+        out.project = project(local.project, remote.project, out.tombstones)
+        var byID: [UUID: ActivityEvent] = [:]
+        for e in local.activity + remote.activity {
+            if let have = byID[e.id], have.at >= e.at { continue }
+            byID[e.id] = e
+        }
+        out.activity = Array(byID.values.sorted { $0.at > $1.at }.prefix(SharedProjectFile.maxActivity))
         return out
     }
 
