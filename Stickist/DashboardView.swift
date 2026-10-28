@@ -66,7 +66,10 @@ struct DashboardView: View {
         }
         .frame(minWidth: 260, minHeight: 300)
         .containerBackground(for: .window) { GlassBackdrop(tint: StickyColor.gray.color, strength: 0.05) }
-        .onAppear { store.openProject = { openWindow(id: "project", value: $0) } }
+        .onAppear {
+            store.openProject = { openWindow(id: "project", value: $0) }
+            store.openDashboard = { openWindow(id: "dashboard") }
+        }
         .confirmationDialog("Delete “\(pendingDelete?.name ?? "")”?",
                             isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } })) {
             Button("Delete Project", role: .destructive) {

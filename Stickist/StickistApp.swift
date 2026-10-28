@@ -13,7 +13,9 @@ struct StickistApp: App {
         .defaultSize(width: 300, height: 460)
         .commands {
             CommandGroup(replacing: .newItem) { NewProjectButton() }
-            CommandGroup(before: .windowList) { ShowDashboardButton() }
+            // In the Stickist menu (next to the Apple menu) and in the Window menu.
+            CommandGroup(after: .appInfo) { ShowDashboardButton(shortcut: true) }
+            CommandGroup(before: .windowList) { ShowDashboardButton(shortcut: false) }
         }
 
         WindowGroup("Project", id: "project", for: UUID.self) { $id in
@@ -36,10 +38,12 @@ private struct NewProjectButton: View {
 }
 
 private struct ShowDashboardButton: View {
+    let shortcut: Bool
     @Environment(\.openWindow) private var openWindow
     var body: some View {
-        Button("Show Projects") { openWindow(id: "dashboard") }
-            .keyboardShortcut("0")
+        Divider()
+        Button("Show All Projects") { openWindow(id: "dashboard") }
+            .keyboardShortcut(shortcut ? KeyboardShortcut("0") : nil)
         Divider()
     }
 }
@@ -48,6 +52,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     func applicationDidFinishLaunching(_ notification: Notification) {
         Reminders.configure(delegate: self)
         Store.shared.start()
+    }
+
+    // Clicking the Dock icon with no windows open brings back the Projects window.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag, let open = Store.shared.openDashboard {
+            open()
+            return false
+        }
+        return true
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {

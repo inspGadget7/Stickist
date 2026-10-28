@@ -15,6 +15,7 @@ final class Store {
     let usesICloud: Bool
 
     @ObservationIgnored var openProject: ((UUID) -> Void)?
+    @ObservationIgnored var openDashboard: (() -> Void)?
     private let fileURL: URL
     @ObservationIgnored private var lastDiskBytes: Data?
     @ObservationIgnored private var saveTask: Task<Void, Never>?

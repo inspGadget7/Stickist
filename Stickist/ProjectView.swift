@@ -23,6 +23,7 @@ struct ProjectWindow: View {
 struct ProjectView: View {
     let project: Project
     @Environment(Store.self) private var store
+    @Environment(\.openWindow) private var openWindow
     @State private var handle = WindowHandle()
     @State private var collapsed = false
     @State private var showAppearance = false
@@ -73,6 +74,7 @@ struct ProjectView: View {
                                    autosaveName: "project.\(project.id.uuidString)",
                                    floating: floating))
         .navigationTitle(project.name)
+        .onAppear { if store.openDashboard == nil { store.openDashboard = { openWindow(id: "dashboard") } } }
     }
 
     @Environment(\.colorScheme) private var colorSchemeFromSystem
@@ -91,6 +93,9 @@ struct ProjectView: View {
             Text("\(project.doneCount)/\(project.totalCount)")
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
+
+            Button { openWindow(id: "dashboard") } label: { Image(systemName: "square.grid.2x2") }
+                .help("Show all projects (⌘0)")
 
             Button { floating.toggle() } label: {
                 Image(systemName: floating ? "pin.fill" : "pin")
