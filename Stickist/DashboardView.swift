@@ -8,6 +8,7 @@ struct DashboardView: View {
     @State private var newName = ""
     @State private var showArchived = false
     @State private var pendingDelete: Project?
+    @State private var pendingPrivate: Project?
     @State private var justShared: URL?
     @State private var shareError: String?
 
@@ -85,6 +86,14 @@ struct DashboardView: View {
                 Text("This removes it from both Macs. Daily backups are kept in the Stickist folder in iCloud Drive.")
             }
         }
+        .confirmationDialog("Make “\(pendingPrivate?.name ?? "")” private?",
+                            isPresented: Binding(get: { pendingPrivate != nil }, set: { if !$0 { pendingPrivate = nil } })) {
+            Button("Make Private") {
+                if let p = pendingPrivate { store.makePrivate(p.id) }
+            }
+        } message: {
+            Text("You keep everything as one of your own projects. The shared folder goes to the Trash: if you shared it, others lose access; if it was shared with you, you leave the share.")
+        }
         .alert("Ready to share", isPresented: Binding(get: { justShared != nil }, set: { if !$0 { justShared = nil } })) {
             Button("Show in Finder") {
                 if let f = justShared { NSWorkspace.shared.activateFileViewerSelecting([f]) }
@@ -126,6 +135,7 @@ struct DashboardView: View {
         Divider()
         if let folder = store.sharedFolder(p.id) {
             Button("Show Shared Folder in Finder") { NSWorkspace.shared.activateFileViewerSelecting([folder]) }
+            Button("Make Private…") { pendingPrivate = p }
         } else if store.usesICloud {
             Button("Share…") {
                 do { justShared = try store.shareProject(p.id) } catch { shareError = error.localizedDescription }

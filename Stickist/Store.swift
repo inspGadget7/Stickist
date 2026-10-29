@@ -140,6 +140,21 @@ final class Store {
         changed()
     }
 
+    /// Brings a shared project back into your private list and moves its shared folder
+    /// to the Trash (for the owner that ends the share; for others it leaves it).
+    func makePrivate(_ pid: UUID) {
+        guard let entry = sharedProjects.first(where: { $0.file.project.id == pid }) else { return }
+        var p = entry.file.project
+        p.updatedAt = Date()   // newer than the tombstone left when it was shared, so it comes back on both Macs
+        data.tombstones.removeValue(forKey: pid.uuidString)
+        data.projects.removeAll { $0.id == pid }
+        data.projects.insert(p, at: 0)
+        try? FileManager.default.trashItem(at: entry.folder, resultingItemURL: nil)
+        unwatch(entry.folder)
+        sharedProjects.removeAll { $0.folder == entry.folder }
+        changed()
+    }
+
     /// Moves a private project into its own iCloud Drive folder, ready to share in Finder.
     /// Returns the folder.
     func shareProject(_ pid: UUID) throws -> URL {
