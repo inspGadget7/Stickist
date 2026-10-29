@@ -5,7 +5,7 @@ Status: ✅ fixed in code · 🔨 in progress · 💬 needs a decision · ⏸ pa
 
 ## Waiting to be redeployed
 
-Fixed in code but not yet built on the Mac mini:
+Packaged as v1.1 on Oct 29. Moves to "Deployed and confirmed" once tested on the Mac mini:
 
 | # | Observation | Status | Fix |
 |---|---|---|---|
