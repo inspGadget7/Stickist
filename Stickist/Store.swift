@@ -236,6 +236,8 @@ final class Store {
         var item = ChecklistItem()
         item.title = title
         item.editedBy = myName
+        let now = Date()
+        ChecklistItem.fields.forEach { item.fieldTimes[$0] = now }
         updateSection(pid, sid) { s in
             if let after, let k = s.items.firstIndex(where: { $0.id == after }) {
                 s.items.insert(item, at: k + 1)
@@ -250,8 +252,11 @@ final class Store {
         let me = myName
         updateSection(pid, sid) { s in
             guard let k = s.items.firstIndex(where: { $0.id == iid }) else { return }
+            let old = s.items[k]
+            let now = Date()
             body(&s.items[k])
-            s.items[k].updatedAt = Date()
+            s.items[k].stampChanges(from: old, at: now)
+            s.items[k].updatedAt = now
             s.items[k].editedBy = me
         }
     }

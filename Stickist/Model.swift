@@ -23,6 +23,19 @@ struct ChecklistItem: Codable, Identifiable, Hashable {
     var updatedAt = Date()
     /// Display name of whoever changed it last (shown on shared projects).
     var editedBy: String?
+    /// When each field ("title", "done", "notes", "remind") last changed, so two people
+    /// editing different things on the same item at once both keep their change.
+    var fieldTimes: [String: Date] = [:]
+
+    static let fields = ["title", "done", "notes", "remind"]
+
+    /// Stamps the fields that differ from `old`.
+    mutating func stampChanges(from old: ChecklistItem, at now: Date) {
+        if title != old.title { fieldTimes["title"] = now }
+        if done != old.done { fieldTimes["done"] = now }
+        if notes != old.notes { fieldTimes["notes"] = now }
+        if remindAt != old.remindAt { fieldTimes["remind"] = now }
+    }
 
     init() {}
 
@@ -32,7 +45,7 @@ struct ChecklistItem: Codable, Identifiable, Hashable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, title, done, notes, note, remindAt, updatedAt, editedBy
+        case id, title, done, notes, note, remindAt, updatedAt, editedBy, fieldTimes
     }
 
     init(from decoder: Decoder) throws {
@@ -48,6 +61,7 @@ struct ChecklistItem: Codable, Identifiable, Hashable {
         remindAt = try c.decodeIfPresent(Date.self, forKey: .remindAt)
         updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt) ?? .distantPast
         editedBy = try c.decodeIfPresent(String.self, forKey: .editedBy)
+        fieldTimes = try c.decodeIfPresent([String: Date].self, forKey: .fieldTimes) ?? [:]
     }
 
     func encode(to encoder: Encoder) throws {
@@ -60,6 +74,7 @@ struct ChecklistItem: Codable, Identifiable, Hashable {
         try c.encodeIfPresent(remindAt, forKey: .remindAt)
         try c.encode(updatedAt, forKey: .updatedAt)
         try c.encodeIfPresent(editedBy, forKey: .editedBy)
+        try c.encode(fieldTimes, forKey: .fieldTimes)
     }
 }
 
@@ -298,10 +313,25 @@ enum Merge {
     static func section(_ l: ProjectSection, _ r: ProjectSection, _ dead: [String: Date]) -> ProjectSection {
         let localNewer = l.updatedAt >= r.updatedAt
         var s = localNewer ? l : r
-        s.items = list(l.items, r.items, localFirst: localNewer, dead) { li, ri in
-            li.updatedAt >= ri.updatedAt ? li : ri
-        }
+        s.items = list(l.items, r.items, localFirst: localNewer, dead) { li, ri in item(li, ri) }
         return s
+    }
+
+    /// Field by field: each of title / checked / notes / reminder comes from whichever side
+    /// changed it last. Both people checking the same item simply leaves it checked.
+    static func item(_ l: ChecklistItem, _ r: ChecklistItem) -> ChecklistItem {
+        var out = l.updatedAt >= r.updatedAt ? l : r
+        func localWins(_ f: String) -> Bool {
+            (l.fieldTimes[f] ?? .distantPast) >= (r.fieldTimes[f] ?? .distantPast)
+        }
+        if l.fieldTimes.isEmpty && r.fieldTimes.isEmpty { return out }   // files from older versions
+        out.title = localWins("title") ? l.title : r.title
+        out.done = localWins("done") ? l.done : r.done
+        out.notes = localWins("notes") ? l.notes : r.notes
+        out.remindAt = localWins("remind") ? l.remindAt : r.remindAt
+        out.fieldTimes = l.fieldTimes.merging(r.fieldTimes) { max($0, $1) }
+        out.updatedAt = max(l.updatedAt, r.updatedAt)
+        return out
     }
 
     /// Union by id. Order follows whichever parent was edited last; anything only the
