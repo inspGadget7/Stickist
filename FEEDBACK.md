@@ -36,6 +36,12 @@ Packaged as v1.1 on Oct 29. Moves to "Deployed and confirmed" once tested on the
 | 16 | Markdown export | ✅ | File → Export All, or right-click a project |
 | 17 | Spotlight / Shortcuts / Siri actions | ✅ | "Add a task in Stickist", "Show my Stickist projects" |
 
+## v1.2 additions
+
+| # | Observation | Status | Fix |
+|---|---|---|---|
+| 18 | Pasting a list with line breaks makes one giant item | ✅ | Paste into "Add item" or a task and Stickist asks: **Add N Items** (one per line, in order, right where you pasted) or **Keep as One Item**. Blank lines are skipped, "- ", "• ", "1. " are removed, "[x]" lines arrive checked. Large pastes go in as one change and one activity-log entry |
+
 ## Parked / needs a decision
 
 | # | Request | Status | Notes |

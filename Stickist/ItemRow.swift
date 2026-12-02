@@ -13,6 +13,7 @@ struct ItemRow: View {
     @Environment(Store.self) private var store
     @State private var hovering = false
     @State private var showReminder = false
+    @State private var pendingPaste: PastedList.Pending?
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -28,7 +29,7 @@ struct ItemRow: View {
             .buttonStyle(.plain)
 
             VStack(alignment: .leading, spacing: 2) {
-                TextField("New item", text: binding(\.title), axis: .vertical)
+                TextField("New item", text: titleBinding, axis: .vertical)
                     .textFieldStyle(.plain)
                     .strikethrough(item.done)
                     .foregroundStyle(item.done ? .secondary : .primary)
@@ -142,6 +143,27 @@ struct ItemRow: View {
                 showReminder = false
             }
         }
+        .confirmationDialog("Paste \(pendingPaste?.lines.count ?? 0) lines",
+                            isPresented: Binding(get: { pendingPaste != nil },
+                                                 set: { if !$0, let p = pendingPaste { update { $0.title = p.typedBefore }; pendingPaste = nil } }),
+                            titleVisibility: .visible) {
+            if let p = pendingPaste {
+                Button("Add \(p.lines.count) Items") {
+                    pendingPaste = nil
+                    splitPaste(p)
+                }
+                Button("Keep as One Item") {
+                    pendingPaste = nil
+                    update { $0.title = p.text }
+                }
+                Button("Cancel", role: .cancel) {
+                    pendingPaste = nil
+                    update { $0.title = p.typedBefore }
+                }
+            }
+        } message: {
+            Text("Add each line as its own item, or keep everything as one item?")
+        }
         .contextMenu {
             Button(item.done ? "Mark Not Done" : "Mark Done") { update { $0.done.toggle() } }
             Button("Add Note") { addNote(after: nil) }
@@ -160,6 +182,30 @@ struct ItemRow: View {
 
     private func update(_ body: (inout ChecklistItem) -> Void) {
         store.updateItem(projectID, sectionID, item.id, body)
+    }
+
+    /// Like binding(\.title), but a pasted multi-line list asks whether to split it into items.
+    /// The paste shows in the field until you choose, so the field never gets out of step.
+    private var titleBinding: Binding<String> {
+        Binding(get: { item.title }, set: { v in
+            if pendingPaste == nil, let p = PastedList.pasted(old: item.title, new: v) {
+                pendingPaste = PastedList.Pending(text: v, lines: p.lines, typedBefore: item.title)
+            }
+            update { $0.title = v }
+        })
+    }
+
+    /// "Add N Items": an empty task takes the first line; the rest go right below it.
+    private func splitPaste(_ p: PastedList.Pending) {
+        var lines = p.lines
+        let original = p.typedBefore.trimmingCharacters(in: .whitespaces)
+        if original.isEmpty, let first = lines.first {
+            update { $0.title = first.title; $0.done = first.done }
+            lines.removeFirst()
+        } else {
+            update { $0.title = p.typedBefore }
+        }
+        store.addItems(projectID, sectionID, lines, after: item.id)
     }
 
     private func binding(_ key: WritableKeyPath<ChecklistItem, String>) -> Binding<String> {

@@ -219,10 +219,11 @@ enum Activity {
             return d
         }
         let before = index(a), after = index(b)
+        var added: [(String, UUID, UUID)] = []   // title, item, section
         for (id, (item, sid)) in after {
             let name = item.title
             guard let prior = before[id] else {
-                if !name.isEmpty { out.append(("added", name, id)) }
+                if !name.isEmpty { added.append((name, id, sid)) }
                 continue
             }
             let (old, oldSid) = prior
@@ -239,6 +240,15 @@ enum Activity {
         }
         for (id, (item, _)) in before where after[id] == nil && !item.title.isEmpty {
             out.append(("deleted", item.title, id))
+        }
+        // A pasted list is one entry ("added 263 items to Dealers"), not hundreds.
+        if added.count > 3 {
+            for (sid, group) in Dictionary(grouping: added, by: { $0.2 }) {
+                let section = newSections[sid]?.title ?? ""
+                out.append(("added \(group.count) items to", section.isEmpty ? b.name : section, sid))
+            }
+        } else {
+            for (title, id, _) in added { out.append(("added", title, id)) }
         }
         return out.filter { !$0.1.isEmpty }
     }

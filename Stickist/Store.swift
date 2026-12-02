@@ -248,6 +248,29 @@ final class Store {
         return item.id
     }
 
+    /// Adds many items in one change (a pasted list), at the end or right after `after`.
+    @discardableResult
+    func addItems(_ pid: UUID, _ sid: UUID, _ lines: [PastedList.Line], after: UUID? = nil) -> [UUID] {
+        let now = Date()
+        let me = myName
+        let items: [ChecklistItem] = lines.map { line in
+            var item = ChecklistItem()
+            item.title = line.title
+            item.done = line.done
+            item.editedBy = me
+            ChecklistItem.fields.forEach { item.fieldTimes[$0] = now }
+            return item
+        }
+        updateSection(pid, sid) { s in
+            if let after, let k = s.items.firstIndex(where: { $0.id == after }) {
+                s.items.insert(contentsOf: items, at: k + 1)
+            } else {
+                s.items.append(contentsOf: items)
+            }
+        }
+        return items.map(\.id)
+    }
+
     func updateItem(_ pid: UUID, _ sid: UUID, _ iid: UUID, _ body: (inout ChecklistItem) -> Void) {
         let me = myName
         updateSection(pid, sid) { s in

@@ -10,6 +10,7 @@ struct SectionView: View {
     @Environment(Store.self) private var store
     @State private var newTitle = ""
     @State private var dropTarget = false
+    @State private var pendingPaste: PastedList.Pending?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -124,6 +125,31 @@ struct SectionView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in
             commitNewItem(keepTyping: false)
+        }
+        // Pasting a multi-line list asks whether each line should be its own item.
+        .onChange(of: newTitle) { old, new in
+            guard let p = PastedList.pasted(old: old, new: new) else { return }
+            pendingPaste = PastedList.Pending(text: p.text, lines: p.lines, typedBefore: old)
+            newTitle = old
+        }
+        .confirmationDialog("Paste \(pendingPaste?.lines.count ?? 0) lines",
+                            isPresented: Binding(get: { pendingPaste != nil }, set: { if !$0 { pendingPaste = nil } }),
+                            titleVisibility: .visible) {
+            if let p = pendingPaste {
+                Button("Add \(p.lines.count) Items") {
+                    store.addItems(projectID, section.id, p.lines)
+                    pendingPaste = nil
+                }
+                Button("Keep as One Item") {
+                    let title = (p.typedBefore + p.text).trimmingCharacters(in: .whitespacesAndNewlines)
+                    store.addItem(projectID, section.id, title: title)
+                    newTitle = ""
+                    pendingPaste = nil
+                }
+                Button("Cancel", role: .cancel) { pendingPaste = nil }
+            }
+        } message: {
+            Text("Add each line as its own item, or keep everything as one item?")
         }
     }
 
