@@ -24,6 +24,18 @@ Packaged as v1.1 on Oct 29. Moves to "Deployed and confirmed" once tested on the
 |---|---|---|---|
 | 10 | The sharing instructions only show the first time | ✅ | A shared project's right-click menu has **Invite People…**, which opens Finder at the folder and shows the instructions again |
 
+## v1.2 (from the strategy research)
+
+| # | Change | Status | Notes |
+|---|---|---|---|
+| 11 | Pinned stickies stay on top on every desktop (Space) and beside full-screen apps | ✅ | Needs testing on the Mac: over another app's full screen may need a different window type |
+| 12 | Glass goes solid when Reduce Transparency is on | ✅ | System Settings → Accessibility → Display |
+| 13 | ⌃⌥N anywhere opens a floating quick-add box; menu bar icon with every project | ✅ | Menu bar icon can be hidden in Settings |
+| 14 | A date at the end of a task becomes a reminder | ✅ | "tomorrow 3pm", "fri", "tonight", "in 20 min", "at 9:30". Works in Add item and quick add |
+| 15 | Progress bar on each section | ✅ | |
+| 16 | Markdown export | ✅ | File → Export All, or right-click a project |
+| 17 | Spotlight / Shortcuts / Siri actions | ✅ | "Add a task in Stickist", "Show my Stickist projects" |
+
 ## Parked / needs a decision
 
 | # | Request | Status | Notes |

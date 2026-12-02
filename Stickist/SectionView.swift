@@ -89,6 +89,20 @@ struct SectionView: View {
             .fixedSize()
         }
         .padding(.bottom, 2)
+        .overlay(alignment: .bottom) {
+            // Phase progress at a glance.
+            if !section.items.isEmpty {
+                GeometryReader { g in
+                    Capsule().fill(.primary.opacity(0.08))
+                        .overlay(alignment: .leading) {
+                            Capsule().fill(accent.mix(with: .black, by: 0.15))
+                                .frame(width: g.size.width * Double(section.doneCount) / Double(section.items.count))
+                        }
+                }
+                .frame(height: 2)
+                .offset(y: 2)
+            }
+        }
     }
 
     private var newItemField: some View {
@@ -117,7 +131,10 @@ struct SectionView: View {
         let t = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         newTitle = ""
         guard !t.isEmpty else { return }
-        store.addItem(projectID, section.id, title: t)
+        // "Call Sam tomorrow 3pm" → task "Call Sam" with a reminder.
+        let parsed = QuickDate.parse(t)
+        let iid = store.addItem(projectID, section.id, title: parsed.title)
+        if let date = parsed.date { store.updateItem(projectID, section.id, iid) { $0.remindAt = date } }
         if keepTyping { DispatchQueue.main.async { focus.wrappedValue = .newItem(section.id) } }
     }
 

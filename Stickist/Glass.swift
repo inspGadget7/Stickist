@@ -21,11 +21,17 @@ extension StickyColor {
 struct GlassBackdrop: View {
     var tint: Color
     var strength: Double
+    /// System Settings → Accessibility → Display → Reduce transparency: go solid.
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     var body: some View {
         ZStack {
-            VisualEffect()
-            tint.opacity(0.12 + strength * 0.88)
+            if reduceTransparency {
+                Color(nsColor: .windowBackgroundColor)
+            } else {
+                VisualEffect()
+            }
+            tint.opacity(reduceTransparency ? 0.9 : 0.12 + strength * 0.88)
             LinearGradient(colors: [.white.opacity(0.18), .clear], startPoint: .top, endPoint: .center)
         }
         .ignoresSafeArea()
@@ -51,9 +57,20 @@ final class WindowHandle {
 
     var isCollapsed: Bool { expandedHeight != nil }
 
+    /// Pinned stickies stay on top, follow you to every desktop (Space), and can sit
+    /// beside full-screen apps.
     func setFloating(_ on: Bool) {
-        window?.level = on ? .floating : .normal
-        window?.collectionBehavior = on ? [.canJoinAllSpaces, .fullScreenAuxiliary] : []
+        guard let w = window else { return }
+        w.level = on ? .floating : .normal
+        // A window can't be both a full-screen window and a full-screen companion, so swap them.
+        if on {
+            w.collectionBehavior.remove(.fullScreenPrimary)
+            w.collectionBehavior.insert([.canJoinAllSpaces, .fullScreenAuxiliary])
+        } else {
+            w.collectionBehavior.remove([.canJoinAllSpaces, .fullScreenAuxiliary])
+            w.collectionBehavior.insert(.fullScreenPrimary)
+        }
+        w.hidesOnDeactivate = false
     }
 
     /// Shrinks the window to `stripHeight`, keeping the top edge in place.

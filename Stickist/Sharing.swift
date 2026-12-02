@@ -113,11 +113,16 @@ struct ActivityView: View {
 /// Stickist → Settings: the name other people see.
 struct SettingsView: View {
     @AppStorage("displayName") private var displayName = ""
+    @AppStorage("showMenuBar") private var showMenuBar = true
 
     var body: some View {
         Form {
             TextField("Your name", text: $displayName, prompt: Text(NSFullUserName()))
             Text("Shown to people you share projects with. Use the same name on all your Macs.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Toggle("Show Stickist in the menu bar", isOn: $showMenuBar)
+            Text("Press ⌃⌥N anywhere to add a task without leaving what you're doing.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }

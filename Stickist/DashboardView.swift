@@ -132,6 +132,7 @@ struct DashboardView: View {
             }
         }
         Button(p.archived ? "Unarchive" : "Archive") { store.updateProject(p.id) { $0.archived.toggle() } }
+        Button("Export as Markdown…") { Exporter.save([p], suggestedName: p.name) }
         Divider()
         if let folder = store.sharedFolder(p.id) {
             Button("Invite People…") {

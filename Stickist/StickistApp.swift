@@ -4,6 +4,7 @@ import UserNotifications
 @main
 struct StickistApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    @AppStorage("showMenuBar") private var showMenuBar = true
 
     var body: some Scene {
         Window("Projects", id: "dashboard") {
@@ -12,7 +13,15 @@ struct StickistApp: App {
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 300, height: 460)
         .commands {
-            CommandGroup(replacing: .newItem) { NewProjectButton() }
+            CommandGroup(replacing: .newItem) {
+                NewProjectButton()
+                Button("Quick Add Task…   ⌃⌥N") { QuickAddPanel.shared.show() }
+            }
+            CommandGroup(replacing: .importExport) {
+                Button("Export All Projects as Markdown…") {
+                    Exporter.save(Store.shared.projects, suggestedName: "Stickist Export")
+                }
+            }
             // In the Stickist menu (next to the Apple menu) and in the Window menu.
             CommandGroup(after: .appInfo) { ShowDashboardButton(shortcut: true) }
             CommandGroup(before: .windowList) { ShowDashboardButton(shortcut: false) }
@@ -26,6 +35,10 @@ struct StickistApp: App {
         .defaultSize(width: 320, height: 420)
 
         Settings { SettingsView() }
+
+        MenuBarExtra("Stickist", systemImage: "checklist", isInserted: $showMenuBar) {
+            MenuBarContent().environment(Store.shared)
+        }
     }
 }
 
@@ -51,9 +64,12 @@ private struct ShowDashboardButton: View {
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
+    private var quickAddHotKey: HotKey?
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         Reminders.configure(delegate: self)
         Store.shared.start()
+        quickAddHotKey = HotKey.quickAdd { QuickAddPanel.shared.show() }
     }
 
     // Clicking the Dock icon with no windows open brings back the Projects window.

@@ -20,6 +20,9 @@ Repeat on the second Mac. Both read the same file, so projects show up on both.
 | Do this | How |
 |---|---|
 | New project | Type a name at the bottom of the Projects window, or press ⌘N |
+| Add a task from anywhere | Press **⌃⌥N**, or use the menu bar icon. End it with a date like "tomorrow 3pm" to get a reminder |
+| Ask Siri / Spotlight / Shortcuts | "Add a task in Stickist", "Show my Stickist projects" |
+| Export | File → Export All Projects as Markdown, or right-click a project |
 | Open a project | Click its card. Each project gets its own window |
 | Show the Projects window | ⌘0 |
 | Add an item | Type in "Add item" and press Return. Focus stays there for the next one |
