@@ -18,6 +18,12 @@ Packaged as v1.1 on Oct 29. Moves to "Deployed and confirmed" once tested on the
 | 7 | No way to turn a shared project back into a private one | ✅ | Right-click a shared project → **Make Private…** keeps a private copy and moves the shared folder to the Trash, which ends the share for the owner or leaves it for others |
 | 9 | What if two people edit the same item while out of sync? | ✅ | Sync merges the state, not the clicks, so both checking an item leaves it checked. Items now merge field by field: if one person checks an item while the other adds a note to it, both changes are kept. Before this, the later edit replaced the whole item |
 
+## Fixed after v1.1
+
+| # | Observation | Status | Fix |
+|---|---|---|---|
+| 10 | The sharing instructions only show the first time | ✅ | A shared project's right-click menu has **Invite People…**, which opens Finder at the folder and shows the instructions again |
+
 ## Parked / needs a decision
 
 | # | Request | Status | Notes |

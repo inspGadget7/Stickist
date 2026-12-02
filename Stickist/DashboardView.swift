@@ -94,7 +94,7 @@ struct DashboardView: View {
         } message: {
             Text("You keep everything as one of your own projects. The shared folder goes to the Trash: if you shared it, others lose access; if it was shared with you, you leave the share.")
         }
-        .alert("Ready to share", isPresented: Binding(get: { justShared != nil }, set: { if !$0 { justShared = nil } })) {
+        .alert("Invite people", isPresented: Binding(get: { justShared != nil }, set: { if !$0 { justShared = nil } })) {
             Button("Show in Finder") {
                 if let f = justShared { NSWorkspace.shared.activateFileViewerSelecting([f]) }
             }
@@ -134,6 +134,10 @@ struct DashboardView: View {
         Button(p.archived ? "Unarchive" : "Archive") { store.updateProject(p.id) { $0.archived.toggle() } }
         Divider()
         if let folder = store.sharedFolder(p.id) {
+            Button("Invite People…") {
+                NSWorkspace.shared.activateFileViewerSelecting([folder])
+                justShared = folder
+            }
             Button("Show Shared Folder in Finder") { NSWorkspace.shared.activateFileViewerSelecting([folder]) }
             Button("Make Private…") { pendingPrivate = p }
         } else if store.usesICloud {
